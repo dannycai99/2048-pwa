@@ -1,5 +1,5 @@
 /* 2048 PWA service worker: cache the whole app shell so the game works offline. */
-const CACHE_NAME = '2048-app-v2';
+const CACHE_NAME = '2048-app-v3';
 
 const APP_SHELL = [
   './',
@@ -19,6 +19,7 @@ const APP_SHELL = [
   './js/local_storage_manager.js',
   './js/game_manager.js',
   './js/application.js',
+  './js/mode_manager.js',
   './favicon.ico',
   './meta/apple-touch-icon.png',
   './icons/icon-192.png',

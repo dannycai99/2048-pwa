@@ -28,6 +28,11 @@
       </div>
     </div>
 
+    <div class="mode-toggle" role="group" aria-label="Board style">
+      <button type="button" class="mode-option is-active" data-mode="2d" aria-pressed="true">2D</button>
+      <button type="button" class="mode-option" data-mode="3d" aria-pressed="false">3D</button>
+    </div>
+
     <div class="above-game">
       <p class="game-intro">Join the numbers and get to the <strong>2048 tile!</strong></p>
       <a class="restart-button">New Game</a>
@@ -97,5 +102,6 @@
   <script src="js/local_storage_manager.js"></script>
   <script src="js/game_manager.js"></script>
   <script src="js/application.js"></script>
+  <script src="js/mode_manager.js"></script>
 </body>
 </html>

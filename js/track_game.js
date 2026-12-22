@@ -55,6 +55,9 @@
   var ctx = canvas.getContext('2d');
   var container = canvas.parentNode;
   var msgEl = document.querySelector('.game-container .game-message');
+  var scoreEl = document.querySelector('.score-container');
+  var bestEl = document.querySelector('.best-container');
+  var origHeader = null; // 2D header text, restored when leaving 3D mode
 
   var W = 0, H = 0, DPR = 1;
 
@@ -92,6 +95,28 @@
         keepPlaying: state.keepPlaying, over: state.over
       }));
     } catch (e) {}
+    updateHeader();
+  }
+
+  /* Mirror the track score into the header's score boxes while 3D mode is
+     active, so the DOM (and assistive tech) always shows the live game.
+     captureHeader()/restoreHeader() stash the 2D header text around the
+     3D session so switching back leaves the original board's scores. */
+  function updateHeader() {
+    if (!enabled || !state || !scoreEl || !bestEl) return;
+    scoreEl.textContent = String(state.score);
+    bestEl.textContent = String(state.best);
+  }
+  function captureHeader() {
+    if (origHeader || !scoreEl || !bestEl) return;
+    origHeader = { score: scoreEl.textContent, best: bestEl.textContent };
+  }
+  function restoreHeader() {
+    if (origHeader && scoreEl && bestEl) {
+      scoreEl.textContent = origHeader.score;
+      bestEl.textContent = origHeader.best;
+    }
+    origHeader = null;
   }
   function loadState() {
     try {
@@ -622,7 +647,29 @@
       if (on === enabled) return;
       enabled = on;
       if (enabled) start();
-      else stop();
+      else {
+        stop();
+        restoreHeader();
+      }
+      if (enabled) {
+        /* Sync header + overlay two frames out. The 2D game creates itself
+           inside one rAF and writes its header in a second one, so one frame
+           is not enough on a cold load: this callback must run after the 2D
+           actuate() to capture the real 2D scores (not the page defaults),
+           and to re-assert the track overlay when the 2D game was terminated
+           (its actuate would otherwise re-show its own message over the
+           canvas). */
+        window.requestAnimationFrame(function () {
+          window.requestAnimationFrame(function () {
+            if (!enabled) return;
+            captureHeader();
+            updateHeader();
+            if (state && state.over) showMessage(false);
+            else if (state && state.won && !state.keepPlaying) showMessage(true);
+            else clearMessage();
+          });
+        });
+      }
     },
     restart: restart,
     keepPlaying: keepPlaying,

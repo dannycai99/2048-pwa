@@ -21,6 +21,7 @@
     } catch (e) {
       /* private browsing / storage disabled — toggle still works for this session */
     }
+    if (window.TrackGame) window.TrackGame.setEnabled(is3d);
   }
 
   buttons.forEach(function (btn) {

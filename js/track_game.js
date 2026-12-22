@@ -1,0 +1,636 @@
+/* 3D track mode: a canvas-rendered perspective runner.
+   The player cube sits at the bottom of a 3-lane track; numbered cubes come
+   down the lanes toward the player. Swipe / arrow keys change lane.
+   Same number  -> merge (value x2, score added).
+   Different    -> lose a heart (3 hearts). Reach 2048 to win.
+   Cube colors are the original 2048 palette; top/side faces are shaded
+   variants of them. All rendering is plain 2D canvas with a pinhole
+   projection, so it works everywhere without CSS 3D nesting. */
+(function () {
+  'use strict';
+
+  /* ---- original 2048 palette: [face color, text color] ---- */
+  var COLORS = {
+    2: ['#eee4da', '#776e65'],
+    4: ['#ede0c8', '#776e65'],
+    8: ['#f2b179', '#f9f6f2'],
+    16: ['#f59563', '#f9f6f2'],
+    32: ['#f67c5f', '#f9f6f2'],
+    64: ['#f65e3b', '#f9f6f2'],
+    128: ['#edcf72', '#f9f6f2'],
+    256: ['#edcc61', '#f9f6f2'],
+    512: ['#edc850', '#f9f6f2'],
+    1024: ['#edc53f', '#f9f6f2'],
+    2048: ['#edc22e', '#f9f6f2']
+  };
+  var SUPER = ['#3c3a32', '#f9f6f2'];
+
+  function palette(v) { return COLORS[v] || SUPER; }
+
+  function shade(hex, amt) {
+    var n = parseInt(hex.slice(1), 16);
+    var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    if (amt >= 0) {
+      r += (255 - r) * amt; g += (255 - g) * amt; b += (255 - b) * amt;
+    } else {
+      r *= (1 + amt); g *= (1 + amt); b *= (1 + amt);
+    }
+    return 'rgb(' + (r | 0) + ',' + (g | 0) + ',' + (b | 0) + ')';
+  }
+
+  /* ---- world constants (world units) ---- */
+  var LANE_W = 110;                 // lane center spacing
+  var LANE_X = [-LANE_W, 0, LANE_W];
+  var CUBE = 78;                    // cube edge length
+  var TRACK_HALF = 190;             // track surface half-width
+  var SPAWN_Z = 2600;               // spawn depth
+  var HIT_Z = 170;                  // collision plane near the player
+  var PLAYER_Z = 170;               // player cube depth (at the collision plane)
+  var CAM_Y = 300;                  // camera height
+  var CAM_Z = -430;                 // camera depth (behind the player)
+  var FOCAL = 640;                  // focal length in px
+
+  var canvas = document.getElementById('track-canvas');
+  if (!canvas) return;
+  var ctx = canvas.getContext('2d');
+  var container = canvas.parentNode;
+  var msgEl = document.querySelector('.game-container .game-message');
+
+  var W = 0, H = 0, DPR = 1;
+
+  var state = null;
+  var enabled = false;
+  var rafId = 0;
+  var lastT = 0;
+
+  var STORAGE_STATE = '2048.trackState';
+  var STORAGE_BEST = '2048.trackBest';
+
+  function freshState(best) {
+    return {
+      over: false, won: false, keepPlaying: false,
+      score: 0, best: best || 0,
+      hearts: 3, value: 2,
+      lane: 1, playerX: LANE_X[1],
+      enemies: [], spawnT: 0.8, elapsed: 0,
+      shake: 0, grace: 0, effects: []
+    };
+  }
+
+  function loadBest() {
+    try { return parseInt(localStorage.getItem(STORAGE_BEST), 10) || 0; }
+    catch (e) { return 0; }
+  }
+  function saveBest() {
+    try { localStorage.setItem(STORAGE_BEST, String(state.best)); } catch (e) {}
+  }
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_STATE, JSON.stringify({
+        score: state.score, best: state.best, hearts: state.hearts,
+        value: state.value, lane: state.lane, won: state.won,
+        keepPlaying: state.keepPlaying, over: state.over
+      }));
+    } catch (e) {}
+  }
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(STORAGE_STATE);
+      if (!raw) return null;
+      var s = JSON.parse(raw);
+      if (typeof s.score !== 'number' || typeof s.hearts !== 'number') return null;
+      return s;
+    } catch (e) { return null; }
+  }
+
+  function resize() {
+    var r = container.getBoundingClientRect();
+    W = Math.max(1, Math.round(r.width));
+    H = Math.max(1, Math.round(r.height));
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  /* Pinhole projection: world (x right, y up, z depth) -> screen px. */
+  function project(x, y, z) {
+    var dz = Math.max(40, z - CAM_Z);
+    var s = FOCAL / dz;
+    return { x: W / 2 + x * s, y: H * 0.30 + (CAM_Y - y) * s, s: s };
+  }
+
+  function quad(a, b, c, d, fill) {
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+    ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+
+  /* One extruded cube: ground shadow, visible side face, top face, front
+     face with the number. Colors come from the original 2048 palette. */
+  function drawCube(x, z, value, glow) {
+    var h = CUBE / 2;
+    var p = {
+      ftl: project(x - h, CUBE, z - h), ftr: project(x + h, CUBE, z - h),
+      fbl: project(x - h, 0, z - h),    fbr: project(x + h, 0, z - h),
+      btl: project(x - h, CUBE, z + h), btr: project(x + h, CUBE, z + h),
+      bbl: project(x - h, 0, z + h),    bbr: project(x + h, 0, z + h)
+    };
+    var col = palette(value);
+    var front = col[0], top = shade(col[0], 0.25), side = shade(col[0], -0.30);
+
+    // soft ground shadow
+    var g = project(x, 0, z);
+    ctx.beginPath();
+    ctx.ellipse(g.x, g.y, h * 1.25 * g.s, h * 0.5 * g.s, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(120, 80, 100, 0.25)';
+    ctx.fill();
+
+    if (glow) {
+      ctx.shadowColor = 'rgba(237, 194, 46, 0.9)';
+      ctx.shadowBlur = 24;
+    }
+
+    // the side face turned toward the camera axis (camera x = 0)
+    if (x > h + 1) quad(p.ftl, p.fbl, p.bbl, p.btl, side);
+    else if (x < -h - 1) quad(p.ftr, p.fbr, p.bbr, p.btr, side);
+
+    // top face
+    quad(p.ftl, p.ftr, p.btr, p.btl, top);
+
+    // front face
+    quad(p.ftl, p.ftr, p.fbr, p.fbl, front);
+    ctx.shadowBlur = 0;
+
+    // light bevel along the top edge of the front face
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = Math.max(1, 2 * p.ftr.s);
+    ctx.beginPath();
+    ctx.moveTo(p.ftl.x, p.ftl.y);
+    ctx.lineTo(p.ftr.x, p.ftr.y);
+    ctx.stroke();
+
+    // number, screen-aligned on the front face
+    var fh = Math.abs(p.ftr.y - p.fbl.y);
+    var size = Math.max(9, fh * 0.46);
+    if (value >= 1000) size *= 0.7;
+    ctx.font = 'bold ' + size.toFixed(1) + 'px "Clear Sans", "Helvetica Neue", Arial, sans-serif';
+    ctx.fillStyle = col[1];
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(value), (p.ftl.x + p.ftr.x) / 2, (p.ftl.y + p.fbl.y) / 2);
+  }
+  /* ---- scene rendering ---- */
+
+  function drawScene() {
+    // sky / backdrop
+    var sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#fef8ef');
+    sky.addColorStop(0.55, '#fdeef2');
+    sky.addColorStop(1, '#f7cede');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    if (state.shake > 0.1) {
+      ctx.translate((Math.random() - 0.5) * state.shake,
+                    (Math.random() - 0.5) * state.shake);
+    }
+
+    drawTrack();
+    drawCubes();
+    drawEffects();
+
+    ctx.restore();
+    drawHUD();
+  }
+
+  function drawTrack() {
+    // track surface (pink)
+    var nL = project(-TRACK_HALF - 70, 0, -220);
+    var nR = project(TRACK_HALF + 70, 0, -220);
+    var fR = project(TRACK_HALF + 70, 0, SPAWN_Z + 400);
+    var fL = project(-TRACK_HALF - 70, 0, SPAWN_Z + 400);
+    var grad = ctx.createLinearGradient(0, nL.y, 0, fL.y);
+    grad.addColorStop(0, '#f2a5c4');
+    grad.addColorStop(1, '#f8c6da');
+    quad(nL, nR, fR, fL, grad);
+
+    // lane divider dashes
+    ctx.lineCap = 'round';
+    var dividers = [-LANE_W / 2, LANE_W / 2];
+    for (var d = 0; d < 2; d++) {
+      var x = dividers[d];
+      for (var z = -100; z < SPAWN_Z; z += 170) {
+        var a = project(x, 2, z);
+        var b = project(x, 2, z + 90);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = Math.max(1.5, 7 * a.s);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    }
+
+    // white dashed merge line across the track at the collision plane
+    for (var mx = -TRACK_HALF + 14; mx < TRACK_HALF - 14; mx += 60) {
+      var a2 = project(mx, 2, HIT_Z);
+      var b2 = project(mx + 34, 2, HIT_Z);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+      ctx.lineWidth = Math.max(2, 9 * a2.s);
+      ctx.beginPath();
+      ctx.moveTo(a2.x, a2.y);
+      ctx.lineTo(b2.x, b2.y);
+      ctx.stroke();
+    }
+
+    // edge rails
+    drawRail(-TRACK_HALF - 34);
+    drawRail(TRACK_HALF + 34);
+
+    // candy decorations floating over the rails
+    var candyColors = ['#ff8fb3', '#ffffff', '#ffb547', '#8ed08b'];
+    for (var i = 0; i < 8; i++) {
+      var cz = 260 + i * 320;
+      var cx = (i % 2 === 0 ? -1 : 1) * (TRACK_HALF + 34);
+      var bob = Math.sin(state.elapsed * 2 + i) * 6;
+      var p = project(cx, 34 + bob, cz);
+      var r = 16 * p.s;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = candyColors[i % 4];
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(p.x - r * 0.3, p.y - r * 0.3, r * 0.35, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.fill();
+    }
+  }
+
+  function drawRail(x) {
+    var near = -220, far = SPAWN_Z + 400, hw = 16, hh = 26;
+    var inner = x > 0 ? -hw : hw; // the face turned toward the camera axis
+    // top face
+    quad(project(x - hw, hh, near), project(x + hw, hh, near),
+         project(x + hw, hh, far), project(x - hw, hh, far), '#e88ab0');
+    // inner face
+    quad(project(x + inner, hh, near), project(x + inner, hh, far),
+         project(x + inner, 0, far), project(x + inner, 0, near), '#d76f9b');
+  }
+
+  function drawCubes() {
+    var items = state.enemies.slice();
+    items.push({ z: PLAYER_Z, x: state.playerX, value: state.value, player: true });
+    items.sort(function (a, b) { return b.z - a.z; }); // farthest first
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      drawCube(it.x, it.z, it.value, !!it.player);
+    }
+  }
+
+  function addEffect(kind, x, y, text) {
+    state.effects.push({ kind: kind, x: x, y: y, text: text, t: 0 });
+  }
+
+  function drawEffects() {
+    for (var i = 0; i < state.effects.length; i++) {
+      var e = state.effects[i];
+      var k = Math.min(1, e.t / 0.7);
+      if (e.kind === 'merge') {
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, 20 + 90 * k, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(237, 194, 46, ' + (1 - k).toFixed(3) + ')';
+        ctx.lineWidth = 6 * (1 - k) + 1;
+        ctx.stroke();
+        ctx.font = 'bold ' + (26 + 8 * k).toFixed(0) + 'px "Clear Sans", Arial, sans-serif';
+        ctx.fillStyle = 'rgba(119, 110, 101, ' + (1 - k).toFixed(3) + ')';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(e.text, e.x, e.y - 40 - 50 * k);
+      } else {
+        ctx.fillStyle = 'rgba(246, 94, 59, ' + (0.35 * (1 - k)).toFixed(3) + ')';
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+  }
+
+  function drawHeart(cx, cy, r, filled) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + r);
+    ctx.bezierCurveTo(cx + r * 1.4, cy + r * 0.1, cx + r * 0.8, cy - r, cx, cy - r * 0.35);
+    ctx.bezierCurveTo(cx - r * 0.8, cy - r, cx - r * 1.4, cy + r * 0.1, cx, cy + r);
+    ctx.closePath();
+    if (filled) {
+      ctx.fillStyle = '#f65e3b';
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = 'rgba(119, 110, 101, 0.5)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  function drawHUD() {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = 'bold 11px "Clear Sans", Arial, sans-serif';
+    ctx.fillStyle = '#a39489';
+    ctx.fillText('SCORE', 14, 22);
+    ctx.fillText('BEST', 14, 46);
+    ctx.font = 'bold 18px "Clear Sans", Arial, sans-serif';
+    ctx.fillStyle = '#776e65';
+    ctx.fillText(String(state.score), 62, 23);
+    ctx.fillText(String(state.best), 62, 47);
+
+    for (var i = 0; i < 3; i++) {
+      drawHeart(W - 26 - i * 30, 26, 12, i < state.hearts);
+    }
+  }
+  /* ---- game logic ---- */
+
+  function spawnEnemy() {
+    var lane = (Math.random() * 3) | 0;
+    var value;
+    if (Math.random() < 0.62) {
+      value = state.value; // merge bait: matches what the player holds
+    } else {
+      var pool = [2, 4, 8, 16, 32, 64];
+      value = pool[(Math.random() * pool.length) | 0];
+      if (value > state.value) value = 2; // wrong cubes stay below the player's
+    }
+    state.enemies.push({ lane: lane, x: LANE_X[lane], z: SPAWN_Z, value: value, done: false });
+  }
+
+  function resolveCollision(e) {
+    if (e.value === state.value) {
+      state.value *= 2;
+      state.score += state.value;
+      if (state.score > state.best) {
+        state.best = state.score;
+        saveBest();
+      }
+      var p = project(state.playerX, CUBE, HIT_Z);
+      addEffect('merge', p.x, p.y, '+' + state.value);
+      if (state.value >= 2048 && !state.won) {
+        state.won = true;
+        showMessage(true);
+      }
+    } else if (state.grace <= 0) {
+      state.hearts -= 1;
+      state.grace = 0.6;
+      state.shake = 14;
+      addEffect('hit', 0, 0, '');
+      if (state.hearts <= 0) {
+        state.over = true;
+        showMessage(false);
+      }
+    }
+    saveState();
+  }
+
+  function update(dt) {
+    state.elapsed += dt;
+    state.grace = Math.max(0, state.grace - dt);
+    state.shake = Math.max(0, state.shake - dt * 30);
+
+    // smooth lane movement
+    var targetX = LANE_X[state.lane];
+    state.playerX += (targetX - state.playerX) * Math.min(1, dt * 14);
+
+    // effects always tick so flashes finish even after game over
+    for (var j = state.effects.length - 1; j >= 0; j--) {
+      state.effects[j].t += dt;
+      if (state.effects[j].t > 0.7) state.effects.splice(j, 1);
+    }
+
+    var active = !state.over && !(state.won && !state.keepPlaying);
+    if (!active) return;
+
+    var speed = Math.min(1500, 470 + state.elapsed * 7 + state.score * 0.04);
+    var interval = Math.max(0.55, 1.5 - state.elapsed * 0.012);
+
+    state.spawnT -= dt;
+    if (state.spawnT <= 0) {
+      spawnEnemy();
+      state.spawnT = interval;
+    }
+
+    for (var i = state.enemies.length - 1; i >= 0; i--) {
+      var e = state.enemies[i];
+      e.z -= speed * dt;
+      if (!e.done && e.lane === state.lane && e.z <= HIT_Z) {
+        e.done = true;
+        resolveCollision(e);
+        state.enemies.splice(i, 1);
+        continue;
+      }
+      if (e.z < -260) state.enemies.splice(i, 1);
+    }
+  }
+
+  function loop(t) {
+    rafId = window.requestAnimationFrame(loop);
+    var dt = Math.min(0.05, (t - lastT) / 1000 || 0.016);
+    lastT = t;
+    if (!state) return;
+    update(dt);
+    drawScene();
+  }
+
+  /* ---- win / lose overlay (reuses the original .game-message markup) ---- */
+
+  function showMessage(won) {
+    if (!msgEl) return;
+    msgEl.classList.remove('game-won');
+    msgEl.classList.remove('game-over');
+    msgEl.classList.add(won ? 'game-won' : 'game-over');
+    msgEl.getElementsByTagName('p')[0].textContent = won ? 'You win!' : 'Game over!';
+    msgEl.style.display = 'flex';
+    msgEl.style.flexDirection = 'column';
+    msgEl.style.alignItems = 'center';
+    msgEl.style.justifyContent = 'center';
+    var p = msgEl.getElementsByTagName('p')[0];
+    p.style.marginTop = '0';
+    var lower = msgEl.querySelector('.lower');
+    if (lower) lower.style.marginTop = '16px';
+  }
+
+  function clearMessage() {
+    if (!msgEl) return;
+    msgEl.classList.remove('game-won');
+    msgEl.classList.remove('game-over');
+    msgEl.style.display = '';
+    msgEl.style.flexDirection = '';
+    msgEl.style.alignItems = '';
+    msgEl.style.justifyContent = '';
+    var p = msgEl.getElementsByTagName('p')[0];
+    p.style.marginTop = '';
+    var lower = msgEl.querySelector('.lower');
+    if (lower) lower.style.marginTop = '';
+  }
+
+  /* ---- lifecycle ---- */
+
+  function start() {
+    var saved = loadState();
+    if (saved) {
+      state = freshState(loadBest());
+      state.score = saved.score;
+      state.best = Math.max(saved.best || 0, saved.score);
+      state.hearts = saved.hearts;
+      state.value = saved.value;
+      state.lane = saved.lane;
+      state.playerX = LANE_X[state.lane];
+      state.won = !!saved.won;
+      state.keepPlaying = !!saved.keepPlaying;
+      state.over = !!saved.over;
+    } else {
+      state = freshState(loadBest());
+    }
+    resize();
+    lastT = 0;
+    if (rafId) window.cancelAnimationFrame(rafId);
+    rafId = window.requestAnimationFrame(loop);
+    if (state.over) showMessage(false);
+    else if (state.won && !state.keepPlaying) showMessage(true);
+    else clearMessage();
+  }
+
+  function stop() {
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    if (state) saveState();
+    clearMessage();
+  }
+
+  function restart() {
+    var best = state ? state.best : loadBest();
+    state = freshState(best);
+    saveState();
+    clearMessage();
+    resize();
+  }
+
+  function keepPlaying() {
+    if (!state || !state.won) return;
+    state.keepPlaying = true;
+    clearMessage();
+    saveState();
+  }
+
+  function laneChange(dir) {
+    if (!state || state.over || (state.won && !state.keepPlaying)) return;
+    var next = state.lane + dir;
+    if (next < 0 || next > 2) return;
+    state.lane = next;
+    saveState();
+  }
+
+  /* ---- input: intercept only while 3D mode is active. Capture-phase
+     listeners on document run before the original game's bubble-phase
+     handlers, and stopPropagation keeps those handlers from double-firing. ---- */
+
+  document.addEventListener('keydown', function (e) {
+    if (!enabled || !state) return;
+    var w = e.which;
+    if (w === 37 || w === 65) {          // Left / A
+      e.preventDefault(); e.stopPropagation(); laneChange(-1);
+    } else if (w === 39 || w === 68) {   // Right / D
+      e.preventDefault(); e.stopPropagation(); laneChange(1);
+    } else if (w === 38 || w === 40 || w === 87 || w === 83 ||
+               w === 75 || w === 74) {   // Up / Down / W / S / Vim — swallowed:
+      e.preventDefault(); e.stopPropagation(); // the track has no vertical move,
+    } else if (w === 82) {               // and the hidden 2D board must not run
+      e.preventDefault(); e.stopPropagation(); restart();
+    }
+  }, true);
+
+  function isControl(t) {
+    return t && t.closest && t.closest('a, button');
+  }
+
+  var touchX = null, touchY = null, touchOnGame = false;
+
+  document.addEventListener('touchstart', function (e) {
+    if (!enabled) return;
+    if (isControl(e.target)) return; // let buttons behave normally
+    if (e.touches.length > 1) return;
+    touchX = e.touches[0].clientX;
+    touchY = e.touches[0].clientY;
+    touchOnGame = container.contains(e.target);
+    if (touchOnGame) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, { capture: true, passive: false });
+
+  document.addEventListener('touchmove', function (e) {
+    if (!enabled || !touchOnGame) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, { capture: true, passive: false });
+
+  document.addEventListener('touchend', function (e) {
+    if (!enabled) return;
+    if (isControl(e.target)) {
+      // block the original game's touchend bindings; click still fires
+      e.stopPropagation();
+      touchOnGame = false;
+      touchX = null;
+      return;
+    }
+    if (!touchOnGame || touchX === null) return;
+    var dx = e.changedTouches[0].clientX - touchX;
+    var dy = e.changedTouches[0].clientY - touchY;
+    touchX = null; touchY = null; touchOnGame = false;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) > 10) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (Math.abs(dx) >= Math.abs(dy)) laneChange(dx > 0 ? 1 : -1);
+    }
+  }, { capture: true, passive: false });
+
+  document.addEventListener('click', function (e) {
+    if (!enabled) return;
+    var t = e.target && e.target.closest ? e.target.closest('a, button') : null;
+    if (!t) return;
+    if (t.classList.contains('restart-button') || t.classList.contains('retry-button')) {
+      e.preventDefault();
+      e.stopPropagation();
+      restart();
+    } else if (t.classList.contains('keep-playing-button')) {
+      e.preventDefault();
+      e.stopPropagation();
+      keepPlaying();
+    }
+  }, true);
+
+  window.addEventListener('resize', function () { if (enabled) resize(); });
+  window.addEventListener('orientationchange', function () { if (enabled) resize(); });
+
+  /* ---- public API (used by mode_manager.js) ---- */
+
+  window.TrackGame = {
+    setEnabled: function (on) {
+      on = !!on;
+      if (on === enabled) return;
+      enabled = on;
+      if (enabled) start();
+      else stop();
+    },
+    restart: restart,
+    keepPlaying: keepPlaying,
+    isActive: function () { return enabled; },
+    _state: function () { return state; },
+    _spawn: function (lane, value, z) {
+      if (!state) return;
+      state.enemies.push({ lane: lane, x: LANE_X[lane], z: z, value: value, done: false });
+    }
+  };
+})();

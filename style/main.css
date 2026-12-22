@@ -902,54 +902,50 @@ hr {
   outline: 2px solid #f9f6f2;
   outline-offset: 2px; }
 
-/* --- 3D mode --- */
+/* --- 3D track mode ---
+   body.mode-3d hides the 2D board and shows #track-canvas, which renders the
+   perspective track game (js/track_game.js). Cube colors are the original
+   2048 palette; the canvas shades the top/side faces itself. */
 body.mode-3d {
   overflow-x: hidden; }
 
 body.mode-3d .game-container {
-  transform: perspective(1400px) rotateX(26deg);
-  transform-style: preserve-3d;
-  margin-top: 64px;
-  margin-bottom: 72px;
-  box-shadow: 0 46px 60px -18px rgba(92, 76, 58, 0.45); }
+  overflow: hidden;
+  height: 560px;
+  background: #f7cede; }
 
-body.mode-3d .tile-container,
-body.mode-3d .tile {
-  transform-style: preserve-3d; }
+#track-canvas {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px; }
 
-/* Extruded side faces: darker shades of each original tile color. */
-body.mode-3d .tile-2 .tile-inner { --side: #bab2aa; --side2: #948d87; }
-body.mode-3d .tile-4 .tile-inner { --side: #b9af9c; --side2: #938b7c; }
-body.mode-3d .tile-8 .tile-inner { --side: #bd8a5e; --side2: #966e4b; }
-body.mode-3d .tile-16 .tile-inner { --side: #bf744d; --side2: #985d3e; }
-body.mode-3d .tile-32 .tile-inner { --side: #c0614a; --side2: #984d3b; }
-body.mode-3d .tile-64 .tile-inner { --side: #c0492e; --side2: #983a24; }
-body.mode-3d .tile-128 .tile-inner { --side: #b9a159; --side2: #938047; }
-body.mode-3d .tile-256 .tile-inner { --side: #b99f4c; --side2: #937e3c; }
-body.mode-3d .tile-512 .tile-inner { --side: #b99c3e; --side2: #937c31; }
-body.mode-3d .tile-1024 .tile-inner { --side: #b99a31; --side2: #937a27; }
-body.mode-3d .tile-2048 .tile-inner { --side: #b99724; --side2: #93781d; }
-body.mode-3d .tile-super .tile-inner { --side: #2f2d27; --side2: #25241f; }
+body.mode-3d #track-canvas {
+  display: block; }
 
-body.mode-3d .tile .tile-inner {
-  box-shadow: 0 5px 0 var(--side), 0 10px 0 var(--side2),
-    0 14px 18px rgba(92, 76, 58, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.28); }
+body.mode-3d .grid-container,
+body.mode-3d .tile-container {
+  display: none; }
 
-/* 3D merge / spawn animations: pop toward the viewer. */
-@keyframes pop-3d {
-  0% { transform: scale(1) translateZ(0); }
-  50% { transform: scale(1.22) translateZ(30px); }
-  100% { transform: scale(1) translateZ(0); } }
-@keyframes appear-3d {
-  0% { opacity: 0; transform: scale(0.4) translateZ(36px); }
-  100% { opacity: 1; transform: scale(1) translateZ(0); } }
-
-body.mode-3d .tile-merged .tile-inner {
-  animation-name: pop-3d; }
-body.mode-3d .tile-new .tile-inner {
-  animation-name: appear-3d; }
-
-/* Keep the game-over overlay facing the player, floating above the tiles. */
+/* Track win/lose overlay centers its content on any screen size */
 body.mode-3d .game-container .game-message {
-  transform: rotateX(-26deg) translateZ(42px); }
+  display: none; }
+body.mode-3d .game-container .game-message.game-won,
+body.mode-3d .game-container .game-message.game-over {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center; }
+body.mode-3d .game-container .game-message p {
+  margin: 0 !important; }
+body.mode-3d .game-container .game-message .lower {
+  margin-top: 16px !important; }
+
+/* Portrait track on phones: taller play area than the square 2D board */
+@media screen and (max-width: 520px) {
+  body.mode-3d .game-container {
+    aspect-ratio: 4 / 5;
+    height: auto; } }

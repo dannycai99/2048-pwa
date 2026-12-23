@@ -927,6 +927,26 @@ hr {
   outline: 2px solid #f9f6f2;
   outline-offset: 2px; }
 
+#daily-button {
+  display: none;
+  border: none;
+  font: inherit;
+  background: #776e65;
+  color: #f9f6f2;
+  border-radius: 3px;
+  padding: 0 16px;
+  min-height: 44px;
+  line-height: 42px;
+  margin-left: 8px;
+  cursor: pointer; }
+
+body.mode-3d #daily-button {
+  display: inline-block; }
+
+#daily-button:focus-visible {
+  outline: 2px solid #776e65;
+  outline-offset: 2px; }
+
 /* --- 3D track mode ---
    body.mode-3d hides the 2D board and shows #track-canvas, which renders the
    perspective track game (js/track_game.js). Cube colors are the original

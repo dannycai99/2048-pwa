@@ -86,6 +86,7 @@
   var msgEl = document.querySelector('.game-container .game-message');
   var scoreEl = document.querySelector('.score-container');
   var bestEl = document.querySelector('.best-container');
+  var dailyBtn = document.getElementById('daily-button');
   var origHeader = null; // 2D header text, restored when leaving 3D mode
 
   var W = 0, H = 0, DPR = 1;
@@ -105,7 +106,8 @@
       hearts: 3, value: 2,
       lane: 1, playerX: LANE_X[1],
       enemies: [], spawnT: 0.8, elapsed: 0,
-      shake: 0, grace: 0, effects: []
+      shake: 0, grace: 0, effects: [],
+      daily: false, dailyDate: null, rng: null
     };
   }
 
@@ -115,6 +117,38 @@
   }
   function saveBest() {
     try { localStorage.setItem(STORAGE_BEST, String(state.best)); } catch (e) {}
+  }
+  var STORAGE_DAILY_BEST = '2048.dailyBest';
+  function rand() { return state && state.rng ? state.rng() : Math.random(); }
+  function loadDailyBest() {
+    try {
+      var raw = localStorage.getItem(STORAGE_DAILY_BEST);
+      if (!raw) return null;
+      var s = JSON.parse(raw);
+      if (s.date !== dailySeedString(new Date()) || typeof s.score !== 'number' ||
+          typeof s.value !== 'number') return null;
+      return s;
+    } catch (e) { return null; }
+  }
+  function saveDailyBest(record) {
+    try { localStorage.setItem(STORAGE_DAILY_BEST, JSON.stringify(record)); } catch (e) {}
+  }
+  function recordDailyBest() {
+    if (!state || !state.daily || !state.dailyDate) return;
+    var prev = null;
+    try {
+      var raw = localStorage.getItem(STORAGE_DAILY_BEST);
+      if (raw) prev = JSON.parse(raw);
+    } catch (e) { prev = null; }
+    if (prev && prev.date === state.dailyDate &&
+        (prev.score > state.score || (prev.score === state.score && prev.value >= state.value))) return;
+    saveDailyBest({ date: state.dailyDate, score: state.score, value: state.value });
+    refreshDailyButton();
+  }
+  function refreshDailyButton() {
+    if (!dailyBtn) return;
+    var rec = loadDailyBest();
+    dailyBtn.textContent = rec ? 'Daily · Best ' + rec.score : 'Daily';
   }
   function saveState() {
     try {
@@ -404,6 +438,11 @@
     ctx.fillText(String(state.score), 62, 23);
     ctx.fillText(String(state.best), 62, 47);
     ctx.fillText(String(state.value), 62, 71);
+    if (state.daily && state.dailyDate) {
+      ctx.font = 'bold 11px "Clear Sans", Arial, sans-serif';
+      ctx.fillStyle = '#a39489';
+      ctx.fillText('DAILY ' + state.dailyDate, 14, 94);
+    }
 
     for (var i = 0; i < 3; i++) {
       drawHeart(W - 26 - i * 30, 26, 12, i < state.hearts);
@@ -412,12 +451,12 @@
   /* ---- game logic ---- */
 
   function spawnEnemy() {
-    var lane = (Math.random() * 3) | 0;
+    var lane = (rand() * 3) | 0;
     var level = Math.log2(Math.max(2, state.value)); // 1..11
     // Early game is forgiving; higher values get fewer exact matches and
     // more near-misses (player/2 or player*2), so progress is earned.
     var matchP = Math.max(0.45, 0.65 - (level - 1) * 0.02);
-    var r = Math.random();
+    var r = rand();
     var value;
     if (r < matchP) {
       value = state.value;
@@ -427,7 +466,7 @@
       value = state.value * 2; // challenge above the player
     } else {
       var pool = [2, 4, 8, 16, 32, 64, 128];
-      value = pool[(Math.random() * pool.length) | 0];
+      value = pool[(rand() * pool.length) | 0];
     }
     state.enemies.push({ lane: lane, x: LANE_X[lane], z: SPAWN_Z, value: value, done: false });
   }
@@ -453,6 +492,7 @@
       addEffect('hit', 0, 0, '');
       if (state.hearts <= 0) {
         state.over = true;
+        recordDailyBest();
         showMessage(false);
       }
     }
@@ -567,6 +607,7 @@
     if (state.over) showMessage(false);
     else if (state.won && !state.keepPlaying) showMessage(true);
     else clearMessage();
+    refreshDailyButton();
   }
 
   function stop() {
@@ -578,12 +619,31 @@
     clearMessage();
   }
 
-  function restart() {
+  function restart(keepDaily) {
     var best = state ? state.best : loadBest();
+    var prevDailyDate = state && state.daily ? state.dailyDate : null;
     state = freshState(best);
+    if (keepDaily && prevDailyDate) {
+      state.daily = true;
+      state.dailyDate = prevDailyDate;
+      state.rng = mulberry32(seedFromString(prevDailyDate));
+    }
     saveState();
     clearMessage();
     resize();
+  }
+
+  function startDaily() {
+    var date = dailySeedString(new Date());
+    var best = state ? state.best : loadBest();
+    state = freshState(best);
+    state.daily = true;
+    state.dailyDate = date;
+    state.rng = mulberry32(seedFromString(date));
+    saveState();
+    clearMessage();
+    resize();
+    refreshDailyButton();
   }
 
   function keepPlaying() {
@@ -616,7 +676,7 @@
                w === 75 || w === 74) {   // Up / Down / W / S / Vim — swallowed:
       e.preventDefault(); e.stopPropagation(); // the track has no vertical move,
     } else if (w === 82) {               // and the hidden 2D board must not run
-      e.preventDefault(); e.stopPropagation(); restart();
+      e.preventDefault(); e.stopPropagation(); restart(!!(state && state.daily));
     }
   }, true);
 
@@ -669,10 +729,18 @@
     if (!enabled) return;
     var t = e.target && e.target.closest ? e.target.closest('a, button') : null;
     if (!t) return;
-    if (t.classList.contains('restart-button') || t.classList.contains('retry-button')) {
+    if (t.id === 'daily-button') {
       e.preventDefault();
       e.stopPropagation();
-      restart();
+      startDaily();
+    } else if (t.classList.contains('restart-button')) {
+      e.preventDefault();
+      e.stopPropagation();
+      restart(false);
+    } else if (t.classList.contains('retry-button')) {
+      e.preventDefault();
+      e.stopPropagation();
+      restart(!!(state && state.daily));
     } else if (t.classList.contains('keep-playing-button')) {
       e.preventDefault();
       e.stopPropagation();

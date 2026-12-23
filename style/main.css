@@ -947,6 +947,19 @@ body.mode-3d #daily-button {
   outline: 2px solid #776e65;
   outline-offset: 2px; }
 
+.game-container .game-message #share-button {
+  display: none;
+  border: none;
+  font: inherit;
+  background: #776e65;
+  color: #f9f6f2;
+  border-radius: 3px;
+  padding: 0 20px;
+  min-height: 44px;
+  line-height: 44px;
+  margin-left: 9px;
+  cursor: pointer; }
+
 /* --- 3D track mode ---
    body.mode-3d hides the 2D board and shows #track-canvas, which renders the
    perspective track game (js/track_game.js). Cube colors are the original

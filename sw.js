@@ -1,5 +1,5 @@
 /* 2048 PWA service worker: cache the whole app shell so the game works offline. */
-const CACHE_NAME = '2048-app-v6';
+const CACHE_NAME = '2048-app-v7';
 
 const APP_SHELL = [
   './',

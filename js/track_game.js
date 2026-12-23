@@ -87,6 +87,7 @@
   var scoreEl = document.querySelector('.score-container');
   var bestEl = document.querySelector('.best-container');
   var dailyBtn = document.getElementById('daily-button');
+  var shareBtn = document.getElementById('share-button');
   var origHeader = null; // 2D header text, restored when leaving 3D mode
 
   var W = 0, H = 0, DPR = 1;
@@ -566,6 +567,33 @@
     p.style.marginTop = '0';
     var lower = msgEl.querySelector('.lower');
     if (lower) lower.style.marginTop = '16px';
+    refreshShareButton();
+  }
+
+  function refreshShareButton() {
+    if (!shareBtn) return;
+    var show = !!(enabled && state && state.daily && state.over && loadDailyBest());
+    shareBtn.style.display = show ? 'inline-block' : 'none';
+  }
+  function shareResult() {
+    var rec = loadDailyBest();
+    if (!rec) return;
+    var text = '2048 3D Daily ' + rec.date + ' · Score ' + rec.score +
+      ' · Max tile ' + rec.value + ' · ' + window.location.href;
+    if (navigator.share && navigator.canShare && navigator.canShare({ text: text })) {
+      navigator.share({ title: '2048 3D Daily', text: text }).catch(function () {});
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        if (shareBtn) {
+          shareBtn.textContent = 'Copied!';
+          setTimeout(function () { if (shareBtn) shareBtn.textContent = 'Share result'; }, 2000);
+        }
+      }).catch(function () { window.prompt('Copy your result:', text); });
+      return;
+    }
+    window.prompt('Copy your result:', text);
   }
 
   function clearMessage() {
@@ -580,6 +608,7 @@
     p.style.marginTop = '';
     var lower = msgEl.querySelector('.lower');
     if (lower) lower.style.marginTop = '';
+    refreshShareButton();
   }
 
   /* ---- lifecycle ---- */
@@ -729,7 +758,11 @@
     if (!enabled) return;
     var t = e.target && e.target.closest ? e.target.closest('a, button') : null;
     if (!t) return;
-    if (t.id === 'daily-button') {
+    if (t.id === 'share-button') {
+      e.preventDefault();
+      e.stopPropagation();
+      shareResult();
+    } else if (t.id === 'daily-button') {
       e.preventDefault();
       e.stopPropagation();
       startDaily();

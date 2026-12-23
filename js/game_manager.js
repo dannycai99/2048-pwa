@@ -13,6 +13,7 @@ function GameManager(size, InputManager, Actuator, StorageManager) {
   this.actuator       = new Actuator;
 
   this.startTiles     = 2;
+  this.winTile       = size === 8 ? 4096 : 2048;
 
   this.inputManager.on("move", this.move.bind(this));
   this.inputManager.on("restart", this.restart.bind(this));
@@ -174,8 +175,8 @@ GameManager.prototype.move = function (direction) {
           // Update the score
           self.score += merged.value;
 
-          // The mighty 2048 tile
-          if (merged.value === 2048) self.won = true;
+          // The mighty win tile (2048 on 4x4, 4096 on 8x8)
+          if (merged.value === self.winTile) self.won = true;
         } else {
           self.moveTile(tile, positions.farthest);
         }

@@ -44,12 +44,15 @@ LocalStorageManager.prototype.localStorageSupported = function () {
 // Best score getters/setters, isolated per board size. The legacy
 // "bestScore" key migrates into the 4x4 key on first read.
 LocalStorageManager.prototype.getBestScore = function () {
-  var value = this.storage.getItem(this.bestScoreKey);
-  if (value) return value;
+  // Only a non-negative integer counts; anything else (e.g. a poisoned
+  // "abc" left by a corrupted write) reads as 0 so it can never wedge
+  // the comparison in actuate() or stick on screen forever.
+  var value = parseInt(this.storage.getItem(this.bestScoreKey), 10);
+  if (value >= 0) return value;
   if (this.size === 4) {
-    var legacy = this.storage.getItem(this.legacyBestKey);
-    if (legacy) {
-      this.storage.setItem(this.bestScoreKey, legacy);
+    var legacy = parseInt(this.storage.getItem(this.legacyBestKey), 10);
+    if (legacy >= 0) {
+      this.storage.setItem(this.bestScoreKey, String(legacy));
       return legacy;
     }
   }
@@ -63,7 +66,12 @@ LocalStorageManager.prototype.setBestScore = function (score) {
 // Game state getters/setters and clearing
 LocalStorageManager.prototype.getGameState = function () {
   var stateJSON = this.storage.getItem(this.gameStateKey);
-  return stateJSON ? JSON.parse(stateJSON) : null;
+  if (!stateJSON) return null;
+  try {
+    return JSON.parse(stateJSON);
+  } catch (error) {
+    return null; // corrupted save: behave as if there were none
+  }
 };
 
 LocalStorageManager.prototype.setGameState = function (gameState) {

@@ -1,3 +1,35 @@
+// A saved tile is restorable only if its value is a power of two >= 2
+// (checked by repeated doubling, so huge legitimate tiles beyond int32
+// range still pass) and its stored position matches its cell.
+function isPow2Value(value) {
+  if (typeof value !== "number" || value < 2 || !isFinite(value)) return false;
+  var p = 2;
+  while (p < value) p *= 2;
+  return p === value;
+}
+
+function isRestorableState(state, size) {
+  if (!state || !state.grid || state.grid.size !== size) return false;
+  if (typeof state.score !== "number" || !isFinite(state.score) ||
+      state.score < 0 || Math.floor(state.score) !== state.score) return false;
+  if (typeof state.over !== "boolean" || typeof state.won !== "boolean" ||
+      typeof state.keepPlaying !== "boolean") return false;
+  var cells = state.grid.cells;
+  if (!cells || cells.length !== size) return false;
+  var tiles = 0;
+  for (var x = 0; x < size; x++) {
+    if (!cells[x] || cells[x].length !== size) return false;
+    for (var y = 0; y < size; y++) {
+      var tile = cells[x][y];
+      if (tile === null) continue;
+      if (!tile || !tile.position || tile.position.x !== x || tile.position.y !== y ||
+          !isPow2Value(tile.value)) return false;
+      tiles++;
+    }
+  }
+  return tiles > 0; // an empty board can never occur in a real save
+}
+
 function GameManager(size, InputManager, Actuator, StorageManager) {
   this.size           = size; // Size of the grid
   // Reuse one InputManager across size rebuilds so document listeners are
@@ -29,15 +61,17 @@ GameManager.prototype.restart = function () {
   this.setup();
 };
 
-// Keep playing after winning (allows going over 2048)
+// Keep playing after winning (allows going over 2048). The flag lives in
+// _keepPlaying so it can never shadow this method on the instance; the
+// serialized save format keeps the original "keepPlaying" field name.
 GameManager.prototype.keepPlaying = function () {
-  this.keepPlaying = true;
+  this._keepPlaying = true;
   this.actuator.continueGame(); // Clear the game won/lost message
 };
 
 // Return true if the game is lost, or has won and the user hasn't kept playing
 GameManager.prototype.isGameTerminated = function () {
-  return this.over || (this.won && !this.keepPlaying);
+  return this.over || (this.won && !this._keepPlaying);
 };
 
 // Set up the game
@@ -45,20 +79,22 @@ GameManager.prototype.setup = function () {
   var previousState = this.storageManager.getGameState();
 
   // Reload the game from a previous game if present, but only when the
-  // saved board matches the currently selected size; otherwise start fresh.
-  if (previousState && previousState.grid && previousState.grid.size === this.size) {
+  // saved board matches the currently selected size AND passes structural
+  // validation; a corrupted save starts a fresh board instead of crashing
+  // or soft-locking on a malformed grid.
+  if (isRestorableState(previousState, this.size)) {
     this.grid        = new Grid(previousState.grid.size,
                                 previousState.grid.cells); // Reload grid
     this.score       = previousState.score;
     this.over        = previousState.over;
     this.won         = previousState.won;
-    this.keepPlaying = previousState.keepPlaying;
+    this._keepPlaying = previousState.keepPlaying;
   } else {
     this.grid        = new Grid(this.size);
     this.score       = 0;
     this.over        = false;
     this.won         = false;
-    this.keepPlaying = false;
+    this._keepPlaying = false;
 
     // Add the initial tiles
     this.addStartTiles();
@@ -115,7 +151,7 @@ GameManager.prototype.serialize = function () {
     score:       this.score,
     over:        this.over,
     won:         this.won,
-    keepPlaying: this.keepPlaying
+    keepPlaying: !!this._keepPlaying
   };
 };
 

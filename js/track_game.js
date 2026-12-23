@@ -63,7 +63,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { dailySeedString: dailySeedString, seedFromString: seedFromString, mulberry32: mulberry32 };
+    module.exports = { dailySeedString: dailySeedString, seedFromString: seedFromString, mulberry32: mulberry32, validateTrackState: validateTrackState };
   }
   if (typeof document === 'undefined') return;
 
@@ -182,16 +182,37 @@
     }
     origHeader = null;
   }
+  /* Pure validation of a saved track state (exported for Node tests).
+     score/hearts/lane must be integers in range and value a power of two
+     (checked by repeated doubling -- the old bitwise test wrapped at
+     int32 and waved fractional values through). A damaged "best" alone
+     does not kill the save: it falls back to the score. Returns a
+     normalized copy, or null when the save is unrestorable. */
+  function validateTrackState(s) {
+    function isInt(v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v; }
+    function isPow2(v) {
+      if (typeof v !== 'number' || v < 2 || !isFinite(v)) return false;
+      var p = 2;
+      while (p < v) p *= 2;
+      return p === v;
+    }
+    if (!s || typeof s !== 'object') return null;
+    if (!isInt(s.score) || s.score < 0) return null;
+    if (!isInt(s.hearts) || s.hearts < 0 || s.hearts > 3) return null;
+    if (!isInt(s.lane) || s.lane < 0 || s.lane > 2) return null;
+    if (!isPow2(s.value)) return null;
+    return {
+      score: s.score,
+      best: (isInt(s.best) && s.best >= 0) ? s.best : s.score,
+      hearts: s.hearts, value: s.value, lane: s.lane,
+      won: !!s.won, keepPlaying: !!s.keepPlaying, over: !!s.over
+    };
+  }
   function loadState() {
     try {
       var raw = localStorage.getItem(STORAGE_STATE);
       if (!raw) return null;
-      var s = JSON.parse(raw);
-      if (typeof s.score !== 'number' || typeof s.hearts !== 'number' ||
-          typeof s.value !== 'number' || typeof s.lane !== 'number') return null;
-      if (s.hearts < 0 || s.hearts > 3 || s.lane < 0 || s.lane > 2 ||
-          s.value < 2 || (s.value & (s.value - 1)) !== 0) return null;
-      return s;
+      return validateTrackState(JSON.parse(raw));
     } catch (e) { return null; }
   }
 

@@ -20,21 +20,35 @@ function HTMLActuator() {
 
 HTMLActuator.prototype.computeMetrics = function (size) {
   var style = window.getComputedStyle(this.gameContainer);
+  this.gap = window.innerWidth <= 520 ? 10 : 15;
+  // Board inset: the container padding on desktop. On mobile the CSS sets
+  // padding: 0 and uses --gap as the inset instead, so fall back to the
+  // gap when padding is 0. Without this the grid layer sat at 0,0 while
+  // the tile layer sat at gap,gap -- every tile shifted by one gap.
   var padL = parseFloat(style.paddingLeft) || 0;
   var padR = parseFloat(style.paddingRight) || 0;
   var padT = parseFloat(style.paddingTop) || 0;
   var padB = parseFloat(style.paddingBottom) || 0;
-  this.gap = window.innerWidth <= 520 ? 10 : 15;
+  if (!padL) padL = this.gap;
+  if (!padR) padR = this.gap;
+  if (!padT) padT = this.gap;
+  if (!padB) padB = this.gap;
   var innerWidth = this.gameContainer.clientWidth - padL - padR;
   this.pitch = Math.max(1, (innerWidth - this.gap * (size - 1)) / size);
   this.pad = { left: padL, top: padT, right: padR, bottom: padB };
 };
 
 HTMLActuator.prototype.layoutGrid = function (size) {
+  // Both layers must share the exact same origin, or tiles drift off the
+  // background cells (tile positions are transforms from this origin).
   this.gridContainer.style.top = this.pad.top + 'px';
   this.gridContainer.style.left = this.pad.left + 'px';
   this.gridContainer.style.right = this.pad.right + 'px';
   this.gridContainer.style.bottom = this.pad.bottom + 'px';
+  this.tileContainer.style.top = this.pad.top + 'px';
+  this.tileContainer.style.left = this.pad.left + 'px';
+  this.tileContainer.style.right = this.pad.right + 'px';
+  this.tileContainer.style.bottom = this.pad.bottom + 'px';
   this.clearContainer(this.gridContainer);
   for (var y = 0; y < size; y++) {
     var row = document.createElement('div');

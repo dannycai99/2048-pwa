@@ -1,16 +1,90 @@
 function HTMLActuator() {
+  this.gameContainer    = document.querySelector(".game-container");
+  this.gridContainer    = document.querySelector(".grid-container");
   this.tileContainer    = document.querySelector(".tile-container");
   this.scoreContainer   = document.querySelector(".score-container");
   this.bestContainer    = document.querySelector(".best-container");
   this.messageContainer = document.querySelector(".game-message");
 
   this.score = 0;
+  this.size = 4;
+  this.gap = 15;
+  this.pitch = 0;
+
+  var self = this;
+  window.addEventListener('resize', function () {
+    if (document.body.classList.contains('mode-3d')) return;
+    self.relayout();
+  });
 }
+
+HTMLActuator.prototype.computeMetrics = function (size) {
+  var style = window.getComputedStyle(this.gameContainer);
+  var padL = parseFloat(style.paddingLeft) || 0;
+  var padR = parseFloat(style.paddingRight) || 0;
+  var padT = parseFloat(style.paddingTop) || 0;
+  var padB = parseFloat(style.paddingBottom) || 0;
+  this.gap = window.innerWidth <= 520 ? 10 : 15;
+  var innerWidth = this.gameContainer.clientWidth - padL - padR;
+  this.pitch = Math.max(1, (innerWidth - this.gap * (size - 1)) / size);
+  this.pad = { left: padL, top: padT, right: padR, bottom: padB };
+};
+
+HTMLActuator.prototype.layoutGrid = function (size) {
+  this.gridContainer.style.top = this.pad.top + 'px';
+  this.gridContainer.style.left = this.pad.left + 'px';
+  this.gridContainer.style.right = this.pad.right + 'px';
+  this.gridContainer.style.bottom = this.pad.bottom + 'px';
+  this.clearContainer(this.gridContainer);
+  for (var y = 0; y < size; y++) {
+    var row = document.createElement('div');
+    row.className = 'grid-row';
+    row.style.marginBottom = y < size - 1 ? this.gap + 'px' : '0px';
+    for (var x = 0; x < size; x++) {
+      var cell = document.createElement('div');
+      cell.className = 'grid-cell';
+      cell.style.width = this.pitch + 'px';
+      cell.style.height = this.pitch + 'px';
+      cell.style.marginRight = x < size - 1 ? this.gap + 'px' : '0px';
+      row.appendChild(cell);
+    }
+    this.gridContainer.appendChild(row);
+  }
+};
+
+HTMLActuator.prototype.placeTile = function (wrapper, pos) {
+  wrapper.style.width = this.pitch + 'px';
+  wrapper.style.height = this.pitch + 'px';
+  wrapper.style.transform =
+    'translate(' + (pos.x * (this.pitch + this.gap)) + 'px, ' +
+    (pos.y * (this.pitch + this.gap)) + 'px)';
+  var inner = wrapper.firstChild;
+  if (inner) {
+    var value = parseInt(wrapper.getAttribute('data-value'), 10) || 0;
+    inner.style.fontSize = Math.max(10, this.pitch * (value >= 1000 ? 0.42 : 0.5)) + 'px';
+    inner.style.lineHeight = this.pitch + 'px';
+  }
+};
+
+HTMLActuator.prototype.relayout = function () {
+  if (!this.pitch) return;
+  this.computeMetrics(this.size);
+  this.layoutGrid(this.size);
+  var tiles = this.tileContainer.children;
+  for (var i = 0; i < tiles.length; i++) {
+    var w = tiles[i];
+    this.placeTile(w, { x: parseInt(w.getAttribute('data-x'), 10) || 0,
+                        y: parseInt(w.getAttribute('data-y'), 10) || 0 });
+  }
+};
 
 HTMLActuator.prototype.actuate = function (grid, metadata) {
   var self = this;
+  this.size = grid.size;
 
   window.requestAnimationFrame(function () {
+    self.computeMetrics(grid.size);
+    self.layoutGrid(grid.size);
     self.clearContainer(self.tileContainer);
 
     grid.cells.forEach(function (column) {
@@ -31,7 +105,6 @@ HTMLActuator.prototype.actuate = function (grid, metadata) {
         self.message(true); // You win!
       }
     }
-
   });
 };
 
@@ -52,14 +125,16 @@ HTMLActuator.prototype.addTile = function (tile) {
   var wrapper   = document.createElement("div");
   var inner     = document.createElement("div");
   var position  = tile.previousPosition || { x: tile.x, y: tile.y };
-  var positionClass = this.positionClass(position);
 
-  // We can't use classlist because it somehow glitches when replacing classes
-  var classes = ["tile", "tile-" + tile.value, positionClass];
+  var classes = ["tile", "tile-" + tile.value];
 
   if (tile.value > 2048) classes.push("tile-super");
 
   this.applyClasses(wrapper, classes);
+  wrapper.setAttribute('data-x', position.x);
+  wrapper.setAttribute('data-y', position.y);
+  wrapper.setAttribute('data-value', tile.value);
+  this.placeTile(wrapper, position);
 
   inner.classList.add("tile-inner");
   inner.textContent = tile.value;
@@ -67,8 +142,9 @@ HTMLActuator.prototype.addTile = function (tile) {
   if (tile.previousPosition) {
     // Make sure that the tile gets rendered in the previous position first
     window.requestAnimationFrame(function () {
-      classes[2] = self.positionClass({ x: tile.x, y: tile.y });
-      self.applyClasses(wrapper, classes); // Update the position
+      wrapper.setAttribute('data-x', tile.x);
+      wrapper.setAttribute('data-y', tile.y);
+      self.placeTile(wrapper, { x: tile.x, y: tile.y });
     });
   } else if (tile.mergedFrom) {
     classes.push("tile-merged");
@@ -85,6 +161,7 @@ HTMLActuator.prototype.addTile = function (tile) {
 
   // Add the inner part of the tile to the wrapper
   wrapper.appendChild(inner);
+  this.placeTile(wrapper, position); // now inner exists; set its font size
 
   // Put the tile on the board
   this.tileContainer.appendChild(wrapper);
@@ -92,15 +169,6 @@ HTMLActuator.prototype.addTile = function (tile) {
 
 HTMLActuator.prototype.applyClasses = function (element, classes) {
   element.setAttribute("class", classes.join(" "));
-};
-
-HTMLActuator.prototype.normalizePosition = function (position) {
-  return { x: position.x + 1, y: position.y + 1 };
-};
-
-HTMLActuator.prototype.positionClass = function (position) {
-  position = this.normalizePosition(position);
-  return "tile-position-" + position.x + "-" + position.y;
 };
 
 HTMLActuator.prototype.updateScore = function (score) {

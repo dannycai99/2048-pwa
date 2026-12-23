@@ -44,8 +44,9 @@ GameManager.prototype.isGameTerminated = function () {
 GameManager.prototype.setup = function () {
   var previousState = this.storageManager.getGameState();
 
-  // Reload the game from a previous game if present
-  if (previousState) {
+  // Reload the game from a previous game if present, but only when the
+  // saved board matches the currently selected size; otherwise start fresh.
+  if (previousState && previousState.grid && previousState.grid.size === this.size) {
     this.grid        = new Grid(previousState.grid.size,
                                 previousState.grid.cells); // Reload grid
     this.score       = previousState.score;

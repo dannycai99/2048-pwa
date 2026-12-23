@@ -123,7 +123,10 @@
       var raw = localStorage.getItem(STORAGE_STATE);
       if (!raw) return null;
       var s = JSON.parse(raw);
-      if (typeof s.score !== 'number' || typeof s.hearts !== 'number') return null;
+      if (typeof s.score !== 'number' || typeof s.hearts !== 'number' ||
+          typeof s.value !== 'number' || typeof s.lane !== 'number') return null;
+      if (s.hearts < 0 || s.hearts > 3 || s.lane < 0 || s.lane > 2 ||
+          s.value < 2 || (s.value & (s.value - 1)) !== 0) return null;
       return s;
     } catch (e) { return null; }
   }
@@ -366,10 +369,12 @@
     ctx.fillStyle = '#a39489';
     ctx.fillText('SCORE', 14, 22);
     ctx.fillText('BEST', 14, 46);
+    ctx.fillText('VALUE', 14, 70);
     ctx.font = 'bold 18px "Clear Sans", Arial, sans-serif';
     ctx.fillStyle = '#776e65';
     ctx.fillText(String(state.score), 62, 23);
     ctx.fillText(String(state.best), 62, 47);
+    ctx.fillText(String(state.value), 62, 71);
 
     for (var i = 0; i < 3; i++) {
       drawHeart(W - 26 - i * 30, 26, 12, i < state.hearts);
@@ -379,13 +384,21 @@
 
   function spawnEnemy() {
     var lane = (Math.random() * 3) | 0;
+    var level = Math.log2(Math.max(2, state.value)); // 1..11
+    // Early game is forgiving; higher values get fewer exact matches and
+    // more near-misses (player/2 or player*2), so progress is earned.
+    var matchP = Math.max(0.45, 0.65 - (level - 1) * 0.02);
+    var r = Math.random();
     var value;
-    if (Math.random() < 0.62) {
-      value = state.value; // merge bait: matches what the player holds
+    if (r < matchP) {
+      value = state.value;
+    } else if (r < matchP + 0.25) {
+      value = state.value >= 4 ? state.value / 2 : 2; // near-miss below
+    } else if (r < matchP + 0.45) {
+      value = state.value * 2; // challenge above the player
     } else {
-      var pool = [2, 4, 8, 16, 32, 64];
+      var pool = [2, 4, 8, 16, 32, 64, 128];
       value = pool[(Math.random() * pool.length) | 0];
-      if (value > state.value) value = 2; // wrong cubes stay below the player's
     }
     state.enemies.push({ lane: lane, x: LANE_X[lane], z: SPAWN_Z, value: value, done: false });
   }
@@ -435,8 +448,8 @@
     var active = !state.over && !(state.won && !state.keepPlaying);
     if (!active) return;
 
-    var speed = Math.min(1500, 470 + state.elapsed * 7 + state.score * 0.04);
-    var interval = Math.max(0.55, 1.5 - state.elapsed * 0.012);
+    var speed = Math.min(1350, 460 + state.elapsed * 5 + state.score * 0.02);
+    var interval = Math.max(0.7, 1.6 - state.elapsed * 0.008);
 
     state.spawnT -= dt;
     if (state.spawnT <= 0) {
@@ -447,7 +460,9 @@
     for (var i = state.enemies.length - 1; i >= 0; i--) {
       var e = state.enemies[i];
       e.z -= speed * dt;
-      if (!e.done && e.lane === state.lane && e.z <= HIT_Z) {
+      // Hit only when the player cube actually overlaps the incoming cube,
+      // not merely when the target lane matches during a lane transition.
+      if (!e.done && Math.abs(state.playerX - e.x) <= CUBE * 0.65 && e.z <= HIT_Z) {
         e.done = true;
         resolveCollision(e);
         state.enemies.splice(i, 1);

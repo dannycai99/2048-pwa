@@ -181,7 +181,7 @@ hr {
     .game-container .game-message .lower {
       display: block;
       margin-top: 59px; }
-    .game-container .game-message a {
+    .game-container .game-message button {
       display: inline-block;
       background: #8f7a66;
       border-radius: 3px;
@@ -191,12 +191,12 @@ hr {
       height: 40px;
       line-height: 42px;
       margin-left: 9px; }
-      .game-container .game-message a.keep-playing-button {
+      .game-container .game-message button.keep-playing-button {
         display: none; }
     .game-container .game-message.game-won {
       background: rgba(237, 194, 46, 0.5);
       color: #f9f6f2; }
-      .game-container .game-message.game-won a.keep-playing-button {
+      .game-container .game-message.game-won button.keep-playing-button {
         display: inline-block; }
     .game-container .game-message.game-won, .game-container .game-message.game-over {
       display: block; }
@@ -518,17 +518,42 @@ hr {
   margin-bottom: 0; }
 
 .restart-button {
-  display: inline-block;
+  border: none;
+  font: inherit;
+  display: block;
   background: #8f7a66;
   border-radius: 3px;
   padding: 0 20px;
   text-decoration: none;
   color: #f9f6f2;
-  height: 40px;
+  min-height: 44px;
   line-height: 42px;
-  display: block;
   text-align: center;
   float: right; }
+
+.game-container .game-message button,
+.restart-button {
+  font: inherit;
+  border: none;
+  cursor: pointer; }
+
+.game-container .game-message button:focus-visible,
+.restart-button:focus-visible {
+  outline: 2px solid #776e65;
+  outline-offset: 2px; }
+
+@media (pointer: coarse) {
+  .mode-option,
+  .restart-button,
+  .game-container .game-message button {
+    min-height: 44px;
+    min-width: 44px; }
+  .game-container .game-message button {
+    line-height: 44px; }
+  body {
+    padding-left: max(10px, env(safe-area-inset-left, 0px));
+    padding-right: max(10px, env(safe-area-inset-right, 0px)); }
+}
 
 .game-explanation {
   margin-top: 50px; }
@@ -614,7 +639,7 @@ hr {
       .game-container .game-message .lower {
         display: block;
         margin-top: 59px; }
-      .game-container .game-message a {
+      .game-container .game-message button {
         display: inline-block;
         background: #8f7a66;
         border-radius: 3px;
@@ -624,12 +649,12 @@ hr {
         height: 40px;
         line-height: 42px;
         margin-left: 9px; }
-        .game-container .game-message a.keep-playing-button {
+        .game-container .game-message button.keep-playing-button {
           display: none; }
       .game-container .game-message.game-won {
         background: rgba(237, 194, 46, 0.5);
         color: #f9f6f2; }
-        .game-container .game-message.game-won a.keep-playing-button {
+        .game-container .game-message.game-won button.keep-playing-button {
           display: inline-block; }
       .game-container .game-message.game-won, .game-container .game-message.game-over {
         display: block; }
@@ -851,7 +876,7 @@ hr {
     margin-top: 16px !important; }
 
   /* Touch targets >= 44px */
-  .game-container .game-message a,
+  .game-container .game-message button,
   .restart-button {
     height: 44px;
     line-height: 44px; }
@@ -907,7 +932,8 @@ hr {
    perspective track game (js/track_game.js). Cube colors are the original
    2048 palette; the canvas shades the top/side faces itself. */
 body.mode-3d {
-  overflow-x: hidden; }
+  /* game-container itself clips; do not hide page overflow on html/body */
+}
 
 body.mode-3d .game-container {
   overflow: hidden;

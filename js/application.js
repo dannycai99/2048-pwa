@@ -5,7 +5,14 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+// Create (or rebuild) the 2D game at the selected board size. mode_manager
+// calls this when the size changes; the first call happens on the next frame.
+window.createGameManager = function (size) {
+  window.gameManager = new GameManager(size, KeyboardInputManager, HTMLActuator, LocalStorageManager);
+  return window.gameManager;
+};
+
 // Wait till the browser is ready to render the game (avoids glitches)
 window.requestAnimationFrame(function () {
-  new GameManager(4, KeyboardInputManager, HTMLActuator, LocalStorageManager);
+  window.createGameManager(window.BoardSize ? window.BoardSize.size : 4);
 });

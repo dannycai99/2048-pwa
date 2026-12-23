@@ -15,6 +15,10 @@ function KeyboardInputManager() {
   this.listen();
 }
 
+KeyboardInputManager.prototype.resetEvents = function () {
+  this.events = {};
+};
+
 KeyboardInputManager.prototype.on = function (event, callback) {
   if (!this.events[event]) {
     this.events[event] = [];

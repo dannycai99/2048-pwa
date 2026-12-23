@@ -1,6 +1,14 @@
 function GameManager(size, InputManager, Actuator, StorageManager) {
   this.size           = size; // Size of the grid
-  this.inputManager   = new InputManager;
+  // Reuse one InputManager across size rebuilds so document listeners are
+  // bound once; reset its callbacks so only this manager's handlers fire.
+  if (window.__2048InputManager) {
+    this.inputManager = window.__2048InputManager;
+    this.inputManager.resetEvents();
+  } else {
+    this.inputManager = new InputManager;
+    window.__2048InputManager = this.inputManager;
+  }
   this.storageManager = new StorageManager;
   this.actuator       = new Actuator;
 

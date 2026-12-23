@@ -18,8 +18,10 @@ window.fakeStorage = {
   }
 };
 
-function LocalStorageManager() {
-  this.bestScoreKey     = "bestScore";
+function LocalStorageManager(size) {
+  this.size             = size || 4;
+  this.bestScoreKey     = "2048.bestScore." + this.size;
+  this.legacyBestKey    = "bestScore";
   this.gameStateKey     = "gameState";
 
   var supported = this.localStorageSupported();
@@ -39,9 +41,19 @@ LocalStorageManager.prototype.localStorageSupported = function () {
   }
 };
 
-// Best score getters/setters
+// Best score getters/setters, isolated per board size. The legacy
+// "bestScore" key migrates into the 4x4 key on first read.
 LocalStorageManager.prototype.getBestScore = function () {
-  return this.storage.getItem(this.bestScoreKey) || 0;
+  var value = this.storage.getItem(this.bestScoreKey);
+  if (value) return value;
+  if (this.size === 4) {
+    var legacy = this.storage.getItem(this.legacyBestKey);
+    if (legacy) {
+      this.storage.setItem(this.bestScoreKey, legacy);
+      return legacy;
+    }
+  }
+  return 0;
 };
 
 LocalStorageManager.prototype.setBestScore = function (score) {

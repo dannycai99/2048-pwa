@@ -9,7 +9,7 @@ function GameManager(size, InputManager, Actuator, StorageManager) {
     this.inputManager = new InputManager;
     window.__2048InputManager = this.inputManager;
   }
-  this.storageManager = new StorageManager;
+  this.storageManager = new StorageManager(size);
   this.actuator       = new Actuator;
 
   this.startTiles     = 2;
